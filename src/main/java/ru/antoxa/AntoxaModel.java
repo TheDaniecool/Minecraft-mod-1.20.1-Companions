@@ -1,5 +1,7 @@
 package ru.antoxa;
 
+import java.util.EnumSet;
+import net.minecraft.core.Direction;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 
@@ -38,8 +40,6 @@ public class AntoxaModel extends EntityModel<AntoxaEntity> {
     private final ModelPart rightShin;
     private final ModelPart leftShin;
 
-    private final ModelPart rightEye;
-    private final ModelPart leftEye;
 
     public AntoxaModel() {
         root = createLayer().bakeRoot();
@@ -61,8 +61,14 @@ public class AntoxaModel extends EntityModel<AntoxaEntity> {
         rightShin = rightLeg.getChild("shin");
         leftShin = leftLeg.getChild("shin");
 
-        rightEye = head.getChild("right_eye");
-        leftEye = head.getChild("left_eye");
+    }
+
+    private static final EnumSet<Direction> FRONT = EnumSet.of(Direction.NORTH);
+
+    private static void pixel(PartDefinition parent, String name, int u, int v,
+                              float x, float y, float z) {
+        parent.addOrReplaceChild(name, CubeListBuilder.create().texOffs(u,v)
+            .addBox(-.5F,-.5F,0,1,1,0,FRONT),PartPose.offset(x,y,z));
     }
 
     private static LayerDefinition createLayer() {
@@ -79,31 +85,36 @@ public class AntoxaModel extends EntityModel<AntoxaEntity> {
             PartPose.offset(0, 8, 0)
         );
 
-        PartDefinition head = body.addOrReplaceChild(
-            "head",
-            CubeListBuilder.create()
-                .texOffs(0, 0)
-                .addBox(-8, -16, -8, 16, 16, 16)
-                .texOffs(90, 0)
-                .addBox(-1, -7, -9, 2, 2, 1),
-            PartPose.offset(0, -16, 0)
-        );
-
-        head.addOrReplaceChild(
-            "right_eye",
-            CubeListBuilder.create()
-                .texOffs(64, 0)
-                .addBox(-2, -1, -0.3F, 4, 2, 1),
-            PartPose.offset(-4, -7, -8)
-        );
-
-        head.addOrReplaceChild(
-            "left_eye",
-            CubeListBuilder.create()
-                .texOffs(76, 0)
-                .addBox(-2, -1, -0.3F, 4, 2, 1),
-            PartPose.offset(4, -7, -8)
-        );
+        // The front is tiled once. Reuse nearby skin pixels where the original
+        // atlas has painted brows or lips, leaving those features to the bones.
+        CubeListBuilder skull = CubeListBuilder.create().texOffs(0,0)
+            .addBox(-8,-16,-8,16,16,16,EnumSet.complementOf(FRONT))
+            .texOffs(90,0).addBox(-1,-7,-9,2,2,1,EnumSet.complementOf(EnumSet.of(Direction.SOUTH)));
+        for (int row=0; row<16; row++) {
+            for (int col=0; col<16; col++) {
+                int u=16+col, v=16+row;
+                boolean brow = (row==5 && col>=10 && col<=13)
+                    || (row==6 && (col>=2 && col<=5 || col>=10 && col<=14))
+                    || (row==7 && col>=1 && col<=5);
+                boolean lip = row==11 && col==13 || row==12 && (col==3 || col==4 || col==11 || col==12)
+                    || row==13 && col>=5 && col<=10 || row==14 && col>=6 && col<=9;
+                if (brow || lip || (row==8 || row==9) && (col>=2 && col<=5 || col>=10 && col<=13)) {
+                    u = 22 + (col+row)%4;
+                    v = 23 + (col*3+row)%2;
+                }
+                int width = row < 5 || row == 10 || row == 15 ? 16 : 1;
+                skull.texOffs(u,v).addBox(col-8,row-16,-8,width,1,0,FRONT);
+                col += width-1;
+            }
+        }
+        PartDefinition head = body.addOrReplaceChild("head",skull,PartPose.offset(0,-16,0));
+        pixel(head,"mouth",21,29,0,-2.5F,-8.12F);
+        for (int d : new int[]{-1,1}) {
+            pixel(head,"brow"+d,19,23,d*4,-9.6F,-8.12F);
+            pixel(head,"corner"+d,21,29,d*2.6F,-2.5F,-8.21F);
+            pixel(head,"white"+d,65,1,d*4,-7,-8.12F);
+            pixel(head,"pupil"+d,67,1,d*4,-7,-8.25F);
+        }
 
         for (int side : new int[]{-1, 1}) {
 
@@ -131,6 +142,8 @@ public class AntoxaModel extends EntityModel<AntoxaEntity> {
 
             if (side == -1) {
 
+                forearm.addOrReplaceChild("thumb", CubeListBuilder.create().texOffs(40,32)
+                    .addBox(-.6F,-2.6F,-.6F,1.2F,3,1.2F), PartPose.offset(1,8,0));
                 forearm.addOrReplaceChild(
                     "palm",
                     CubeListBuilder.create()
@@ -317,27 +330,6 @@ public class AntoxaModel extends EntityModel<AntoxaEntity> {
             - speed * 0.25F
             - Math.max(0.0F, -step) * 0.22F;
 
-        // Smooth blinking
-
-        float blinkTime =
-            (age + entity.getId() * 19.0F)
-            % 87.0F;
-
-        float closed = Mth.clamp(
-            1.0F - Math.abs(blinkTime - 3.0F)
-            / 2.5F,
-            0.0F,
-            1.0F
-        );
-
-        closed = closed * closed
-            * (3.0F - 2.0F * closed);
-
-        rightEye.yScale =
-            1.0F - closed * 0.97F;
-
-        leftEye.yScale =
-            1.0F - closed * 0.97F;
 
         // Punch animation
 
@@ -734,8 +726,90 @@ public class AntoxaModel extends EntityModel<AntoxaEntity> {
             head.zRot += five * 0.055F;
         }
 
+        float bend = entity.bend(partialTick) * (1 - sitting);
+        body.y += 5.8F * bend;
+        rightLeg.y += 5.8F * bend;
+        leftLeg.y += 5.8F * bend;
+        rightLeg.xRot -= .87F * bend;
+        leftLeg.xRot -= .87F * bend;
+        rightShin.xRot += 1.74F * bend;
+        leftShin.xRot += 1.74F * bend;
+        body.xRot += .34F * bend;
+        head.xRot -= .30F * bend;
+        animate(entity,age,partialTick,eating);
     }
 
+    private ModelPart face(String name, float w, float h) {
+        ModelPart part = head.getChild(name);
+        part.xScale = w;
+        part.yScale = h;
+        return part;
+    }
+
+    private void animate(AntoxaEntity e, float age, float partial, float eating) {
+        var f = e.expression;
+        float scowl = Math.max(f.anger, f.sick);
+        float closed = Math.max(f.blink,Math.max(f.sleep,f.yawn*.88F));
+        float eye = (1-closed)*(2 + .44F*f.alert - .45F*scowl);
+        face("mouth",4.5F+f.smile-f.yawn, .65F + 2.45F*f.yawn + 1.8F*f.sick
+            + eating*(.65F+.5F*Mth.sin(age*.78F)));
+        for (int d : new int[]{-1,1}) {
+            ModelPart brow = face("brow"+d,4.6F,.9F);
+            brow.y -= f.alert*.65F;
+            brow.zRot = d*(.12F*f.smile - .36F*scowl - .19F*f.alert);
+            ModelPart corner = face("corner"+d,1.4F,.7F);
+            corner.x = d*(2.45F + .5F*(f.smile-f.yawn));
+            corner.y += .76F*(scowl-f.smile);
+            corner.zRot = d*(scowl-f.smile)*.67F;
+            face("white"+d,4,Math.max(.01F,eye));
+            ModelPart pupil = face("pupil"+d,1.55F+closed*2.4F,Math.max(.24F,eye));
+            pupil.x -= (1-closed)*(f.gaze + head.yRot*.42F);
+        }
+        head.yRot += f.glance;
+        head.xRot += .14F*scowl - .31F*f.yawn - .08F*f.alert;
+        float hands = e.strike()!=0 || e.isHighFive() || e.isAskingForFood() || e.isEatingFood() ? 0 : 1;
+        float happy = f.smile * hands;
+        var thumb = rightForearm.getChild("thumb");
+        thumb.visible = happy > .35F;
+        thumb.xRot = 2.9F;
+        rightArm.xRot = Mth.lerp(happy,rightArm.xRot,-1.1F);
+        rightForearm.xRot = Mth.lerp(happy,rightForearm.xRot,-1.92F);
+        rightArm.yRot -= happy*.2F;
+        float sick = f.sick*hands;
+        body.xRot += sick*(.68F+.09F*Mth.sin(age*.56F));
+        head.xRot += sick*.32F;
+        float activity = f.action*hands;
+        if (f.pose==AntoxaHomeGoal.CHEST || f.pose==AntoxaHomeGoal.CROPS) {
+            body.xRot += activity*(f.pose==AntoxaHomeGoal.CROPS ? .44F : .22F);
+            head.yRot += activity*.19F*Mth.sin(age*.08F);
+        }
+        for (int side : new int[]{-1,1}) {
+            ModelPart arm = side < 0 ? rightArm : leftArm;
+            ModelPart elbow = side < 0 ? rightForearm : leftForearm;
+            if (f.pose==AntoxaHomeGoal.CRAFT || f.pose==AntoxaHomeGoal.WARM) {
+                boolean craft = f.pose==AntoxaHomeGoal.CRAFT;
+                float wave = side*Mth.sin(age*(craft?.48F:.13F));
+                arm.xRot = Mth.lerp(activity,arm.xRot,-.74F+wave*(craft?.4F:.09F));
+                elbow.xRot = Mth.lerp(activity,elbow.xRot,-.58F+wave*.12F);
+                arm.yRot += activity*side*.26F;
+            }
+            arm.xRot = Mth.lerp(sick,arm.xRot,-.26F);
+            arm.yRot = Mth.lerp(sick,arm.yRot,side*1.05F);
+            elbow.xRot = Mth.lerp(sick,elbow.xRot,-1.55F);
+        }
+        if (e.strike()>0) {
+            float t = e.strike()-1+partial;
+            float weight = Mth.clamp(Math.min(t,8-t)/2,0,1);
+            float hit = Mth.clamp((t-2)/2,0,1);
+            rightArm.xRot = Mth.lerp(weight,rightArm.xRot,-2.85F+hit*1.85F);
+            rightForearm.xRot = Mth.lerp(weight,rightForearm.xRot,-.8F+.65F*hit);
+            body.yRot += weight*(.32F-.65F*hit);
+        }
+        root.xRot = f.sleep*Mth.HALF_PI;
+        root.y = f.sleep*20;
+        root.z = -f.sleep*14;
+        head.xRot *= 1-f.sleep;
+    }
 
     public void translateToFood(
         PoseStack stack

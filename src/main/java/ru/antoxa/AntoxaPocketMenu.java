@@ -16,7 +16,7 @@ public class AntoxaPocketMenu extends AbstractContainerMenu {
         EquipmentSlot.HEAD,
         EquipmentSlot.CHEST,
         EquipmentSlot.LEGS,
-        EquipmentSlot.FEET
+        EquipmentSlot.FEET, EquipmentSlot.MAINHAND
     };
 
     private final AntoxaEntity antoxa;
@@ -29,9 +29,9 @@ public class AntoxaPocketMenu extends AbstractContainerMenu {
 
         Container equipment = new EquipmentContainer(antoxa);
 
-        // Four armor slots, followed by Antoxa's ten storage slots.
+        // Five equipment slots, followed by Antoxa's ten storage slots.
         for (int i = 0; i < EQUIPMENT.length; i++) {
-            addSlot(new ArmorSlot(equipment, i, 8, 20 + i * 18));
+            addSlot(new ArmorSlot(equipment, i, i == 4 ? 80 : 8, i == 4 ? 70 : 20 + i * 18));
         }
 
         for (int i = 0; i < 10; i++) {
@@ -76,7 +76,7 @@ public class AntoxaPocketMenu extends AbstractContainerMenu {
 
         ItemStack source = slot.getItem();
         ItemStack original = source.copy();
-        final int equipmentAndPockets = 14;
+        final int equipmentAndPockets = EQUIPMENT.length + 10;
         final int playerEnd = slots.size();
 
         if (index < equipmentAndPockets) {
@@ -91,8 +91,11 @@ public class AntoxaPocketMenu extends AbstractContainerMenu {
                     moved = moveItemStackTo(source, armorIndex, armorIndex + 1, false);
                 }
             }
+            if (!moved && isWeapon(source) && !slots.get(4).hasItem()) {
+                moved = moveItemStackTo(source, 4, 5, false);
+            }
             if (!moved) {
-                moved = moveItemStackTo(source, 4, 14, false);
+                moved = moveItemStackTo(source, EQUIPMENT.length, equipmentAndPockets, false);
             }
             if (!moved) return ItemStack.EMPTY;
         }
@@ -103,6 +106,17 @@ public class AntoxaPocketMenu extends AbstractContainerMenu {
         slot.onTake(player, source);
         return original;
     }
+
+    static boolean isWeapon(ItemStack stack) {
+        if (stack.isEmpty() || stack.getItem() instanceof net.minecraft.world.item.ProjectileWeaponItem) return false;
+        return stack.is(net.minecraft.tags.ItemTags.SWORDS) || stack.is(net.minecraft.tags.ItemTags.AXES)
+            || stack.is(WEAPONS) || stack.getAttributeModifiers(EquipmentSlot.MAINHAND)
+                .get(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE)
+                .stream().anyMatch(mod -> mod.getAmount() > 0);
+    }
+
+    private static final net.minecraft.tags.TagKey<net.minecraft.world.item.Item> WEAPONS =
+        net.minecraft.tags.ItemTags.create(new net.minecraft.resources.ResourceLocation("antoxa", "melee_weapons"));
 
     private static int equipmentIndex(ArmorItem armor) {
         for (int i = 0; i < EQUIPMENT.length; i++) {
@@ -121,6 +135,7 @@ public class AntoxaPocketMenu extends AbstractContainerMenu {
 
         @Override
         public boolean mayPlace(ItemStack stack) {
+            if (equipmentIndex == 4) return isWeapon(stack);
             return stack.getItem() instanceof ArmorItem armor
                 && armor.getEquipmentSlot() == EQUIPMENT[equipmentIndex];
         }
@@ -131,7 +146,7 @@ public class AntoxaPocketMenu extends AbstractContainerMenu {
         }
     }
 
-    /** A four-slot container backed directly by the entity's normal armor slots. */
+    /** A five-slot container backed directly by the entity's normal armor slots. */
     private static final class EquipmentContainer implements Container {
         private final AntoxaEntity entity;
 
@@ -202,6 +217,7 @@ public class AntoxaPocketMenu extends AbstractContainerMenu {
 
         @Override
         public boolean canPlaceItem(int index, ItemStack stack) {
+            if (index == 4) return isWeapon(stack);
             return valid(index) && stack.getItem() instanceof ArmorItem armor
                 && armor.getEquipmentSlot() == EQUIPMENT[index];
         }

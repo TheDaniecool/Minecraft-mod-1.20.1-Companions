@@ -1,0 +1,24 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:cooked_beef",
+    "minecraft:cooked_porkchop",
+    "minecraft:cooked_mutton",
+    "minecraft:cooked_rabbit",
+    "minecraft:cooked_chicken",
+    "minecraft:cooked_cod",
+    "minecraft:cooked_salmon",
+    {
+      "id": "#forge:foods/cooked_meats",
+      "required": false
+    },
+    {
+      "id": "#forge:foods/cooked_fishes",
+      "required": false
+    },
+    {
+      "id": "#forge:foods/cooked_fish",
+      "required": false
+    }
+  ]
+}

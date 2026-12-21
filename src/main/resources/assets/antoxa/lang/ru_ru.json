@@ -1,4 +1,23 @@
 {
     "entity.antoxa.antoxa": "Antoxa",
-    "item.antoxa.antoxa_spawn_egg": "Яйцо призыва Антохи"
+    "item.antoxa.antoxa_spawn_egg": "Яйцо призыва Антохи",
+    "antoxa.follow": "Следуй за мной",
+    "antoxa.stay": "Останься здесь",
+    "antoxa.defend": "Приготовься к бою",
+    "antoxa.relax": "Расслабься",
+    "antoxa.five": "Дать 5",
+    "antoxa.pockets": "Карманы Антохи",
+    "antoxa.weapon": "Оружие",
+    "antoxa.unavailable": "%s (недоступно)",
+    "antoxa.helmet": "Шлем",
+    "antoxa.chest": "Торс",
+    "antoxa.legs": "Ноги",
+    "antoxa.feet": "Сапоги",
+    "antoxa.inv": "Инвентарь",
+    "antoxa.eating": "Антоха сейчас кушает",
+    "antoxa.following": "Антоха следует за тобой",
+    "antoxa.staying": "Антоха останется здесь",
+    "antoxa.calm": "Антоха расслабился",
+    "antoxa.ready": "Антоха готов к бою",
+    "antoxa.full": "Антоха сыт"
 }

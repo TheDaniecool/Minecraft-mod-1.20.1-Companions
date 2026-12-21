@@ -23,6 +23,20 @@ public class AntoxaCommandMenu extends AbstractContainerMenu {
             ? entity : null;
     }
 
+    boolean available(int id) {
+        return antoxa != null && (id == 4 || !antoxa.isEatingFood() && (id != 3 || !antoxa.isHighFive()));
+    }
+
+    boolean selected(int id) {
+        return switch (id) {
+            case 0 -> !isSitting() && antoxa != null && !antoxa.isHighFive();
+            case 1 -> isSitting();
+            case 2 -> !isRelaxed();
+            case 3 -> antoxa != null && antoxa.isHighFive();
+            default -> false;
+        };
+    }
+
     public boolean isSitting() {
         return antoxa != null && antoxa.isSittingDown();
     }
@@ -33,7 +47,7 @@ public class AntoxaCommandMenu extends AbstractContainerMenu {
 
     @Override
     public boolean clickMenuButton(Player player, int id) {
-        if (antoxa == null || id < 0 || id > 4 || !antoxa.canUseCommands(player)) {
+        if (antoxa == null || id < 0 || id > 4 || !available(id) || !antoxa.canUseCommands(player)) {
             return false;
         }
         antoxa.executeCommand(player, id);

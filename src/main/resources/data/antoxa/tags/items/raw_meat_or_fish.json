@@ -1,0 +1,26 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:beef",
+    "minecraft:porkchop",
+    "minecraft:mutton",
+    "minecraft:rabbit",
+    "minecraft:chicken",
+    "minecraft:cod",
+    "minecraft:salmon",
+    "minecraft:tropical_fish",
+    "minecraft:pufferfish",
+    {
+      "id": "#forge:foods/raw_meats",
+      "required": false
+    },
+    {
+      "id": "#forge:foods/raw_fishes",
+      "required": false
+    },
+    {
+      "id": "#forge:foods/raw_fish",
+      "required": false
+    }
+  ]
+}

@@ -38,6 +38,11 @@ public class AntoxaRenderer
     }
 
     @Override
+    protected void scale(AntoxaEntity entity, com.mojang.blaze3d.vertex.PoseStack pose, float partial) {
+        pose.scale(1F, 1.2F - 0.32F * entity.bend(partial), 1F);
+    }
+
+    @Override
     public ResourceLocation getTextureLocation(
         AntoxaEntity entity
     ) {

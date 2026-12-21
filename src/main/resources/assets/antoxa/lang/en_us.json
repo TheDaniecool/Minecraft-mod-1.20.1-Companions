@@ -1,4 +1,23 @@
 {
     "entity.antoxa.antoxa": "Antoxa",
-    "item.antoxa.antoxa_spawn_egg": "Antoxa Spawn Egg"
+    "item.antoxa.antoxa_spawn_egg": "Antoxa Spawn Egg",
+    "antoxa.follow": "Follow me",
+    "antoxa.stay": "Stay here",
+    "antoxa.defend": "Stand guard",
+    "antoxa.relax": "Relax",
+    "antoxa.five": "High five",
+    "antoxa.pockets": "Antoxa’s pockets",
+    "antoxa.weapon": "Weapon",
+    "antoxa.unavailable": "%s (unavailable)",
+    "antoxa.helmet": "Helmet",
+    "antoxa.chest": "Chest",
+    "antoxa.legs": "Legs",
+    "antoxa.feet": "Boots",
+    "antoxa.inv": "Inventory",
+    "antoxa.eating": "Antoxa is eating",
+    "antoxa.following": "Antoxa is following you",
+    "antoxa.staying": "Antoxa will stay here",
+    "antoxa.calm": "Antoxa is relaxed",
+    "antoxa.ready": "Antoxa is ready for combat",
+    "antoxa.full": "Antoxa is full"
 }

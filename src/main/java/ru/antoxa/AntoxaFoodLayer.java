@@ -39,13 +39,30 @@ public class AntoxaFoodLayer
         float headPitch
     ) {
 
+        if (!entity.isInvisible() && entity.showWeapon()) {
+            stack.pushPose();
+            var root = getParentModel().getRootPart();
+            var body = root.getChild("body");
+            var arm = body.getChild("right_arm");
+            root.translateAndRotate(stack);
+            body.translateAndRotate(stack);
+            arm.translateAndRotate(stack);
+            arm.getChild("forearm").translateAndRotate(stack);
+            stack.translate(0, 0.49, 0);
+            stack.mulPose(Axis.XP.rotationDegrees(-90));
+            stack.mulPose(Axis.YP.rotationDegrees(180));
+            Minecraft.getInstance().getItemRenderer().renderStatic(entity, entity.getMainHandItem(),
+                ItemDisplayContext.THIRD_PERSON_RIGHT_HAND, false, stack, buffers, entity.level(),
+                light, OverlayTexture.NO_OVERLAY, entity.getId());
+            stack.popPose();
+        }
         if (!entity.isEatingFood()
             || entity.isInvisible()) {
             return;
         }
 
         ItemStack food =
-            entity.getMainHandItem();
+            entity.meal();
 
         if (food.isEmpty()) {
             return;

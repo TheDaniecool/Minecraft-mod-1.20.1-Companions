@@ -36,7 +36,7 @@ public class AntoxaMod {
                 AntoxaEntity::new,
                 MobCategory.CREATURE
             )
-            .sized(0.72F, 2.5F)
+            .sized(0.72F, 3.0F)
             .clientTrackingRange(10)
             .build("antoxa:antoxa")
         );

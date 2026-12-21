@@ -14,198 +14,75 @@ import net.minecraft.world.entity.player.Inventory;
 public class AntoxaCommandScreen
     extends AbstractContainerScreen<AntoxaCommandMenu> {
 
-    private Button combatButton;
+    private static final String[] ACTIONS = {"follow", "stay", "relax", "five", "pockets"};
+    private static final int SIZE = 38;
 
-    public AntoxaCommandScreen(
-        AntoxaCommandMenu menu,
-        Inventory inventory,
-        Component title
-    ) {
+    public AntoxaCommandScreen(AntoxaCommandMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title);
-
-        imageWidth = 202;
-        imageHeight = 190;
+        imageWidth = 146;
+        imageHeight = 119;
     }
 
-    private void send(int id) {
-
-        if (minecraft != null
-            && minecraft.gameMode != null) {
-
-            minecraft.gameMode
-                .handleInventoryButtonClick(
-                    menu.containerId,
-                    id
-                );
-        }
-    }
-
-    private Button button(
-        String label,
-        int y,
-        int id
-    ) {
-        return addRenderableWidget(
-            Button.builder(
-                Component.literal(label),
-                pressed -> send(id)
-            )
-            .bounds(
-                leftPos + 15,
-                topPos + y,
-                172,
-                20
-            )
-            .build()
-        );
+    private Component label(int id) {
+        return Component.translatable("antoxa." + (id == 2 && menu.isRelaxed() ? "defend" : ACTIONS[id]));
     }
 
     @Override
     protected void init() {
-
         super.init();
-
-        button("Следуй за мной", 46, 0);
-
-        button("Стой на месте", 70, 1);
-
-        combatButton = button(
-            menu.isRelaxed()
-                ? "Приготовься"
-                : "Расслабься",
-            94,
-            2
-        );
-
-        button("Дай 5!", 118, 3);
-
-        button("Покажи карманы", 150, 4);
-    }
-
-    @Override
-    protected void containerTick() {
-
-        super.containerTick();
-
-        if (combatButton != null) {
-
-            combatButton.setMessage(
-                Component.literal(
-                    menu.isRelaxed()
-                        ? "Приготовься"
-                        : "Расслабься"
-                )
-            );
+        for (int i = 0; i < ACTIONS.length; i++) {
+            int id = i;
+            int x = leftPos + (i < 3 ? 11 : 32) + i % 3 * 43;
+            int y = topPos + 25 + i / 3 * 43;
+            addRenderableWidget(new Button(x, y, SIZE, SIZE, label(id), b -> {
+                if (minecraft.gameMode != null && menu.available(id))
+                    minecraft.gameMode.handleInventoryButtonClick(menu.containerId, id);
+            }, supplier -> supplier.get()) {
+                @Override
+                public void renderWidget(GuiGraphics g, int mx, int my, float partial) {
+                    active = menu.available(id);
+                    setMessage(label(id));
+                    int x = getX(), y = getY();
+                    boolean selected = menu.selected(id);
+                    boolean hover = isHovered() || isFocused() && minecraft.getLastInputType().isKeyboard();
+                    int border = hover ? 0xffffffff : selected ? 0xff80e897 : 0xff171923;
+                    g.fill(x,y,x+SIZE,y+SIZE,border);
+                    g.fill(x+2,y+2,x+36,y+36,0xff252630);
+                    g.fill(x+2,y+2,x+35,y+34,0xff9298ab);
+                    g.fill(x+3,y+4,x+35,y+34,selected ? 0xff366654 : hover ? 0xff676f91 : 0xff46495a);
+                    g.blit(ICONS, x+7, y+7, 24, 24, (id == 2 && menu.isRelaxed() ? 5 : id)*16F, 0F, 16,16,96,16);
+                    if (selected) g.fill(x+13,y+31,x+25,y+33,0xff9bffb2);
+                    if (!active) g.fill(x+2,y+2,x+36,y+36,0xaa151621);
+                }
+            }).active = menu.available(id);
         }
     }
 
+    private static final net.minecraft.resources.ResourceLocation ICONS =
+        new net.minecraft.resources.ResourceLocation("antoxa", "textures/gui/commands.png");
+
     @Override
-    protected void renderBg(
-        GuiGraphics graphics,
-        float partialTick,
-        int mouseX,
-        int mouseY
-    ) {
-
-        int x = leftPos;
-        int y = topPos;
-
-        graphics.fill(
-            x - 2,
-            y - 2,
-            x + imageWidth + 2,
-            y + imageHeight + 2,
-            0xFF15131C
-        );
-
-        graphics.fill(
-            x,
-            y,
-            x + imageWidth,
-            y + imageHeight,
-            0xEE252330
-        );
-
-        graphics.fill(
-            x,
-            y,
-            x + imageWidth,
-            y + 3,
-            0xFFAD5683
-        );
-
-        graphics.fill(
-            x + 15,
-            y + 143,
-            x + imageWidth - 15,
-            y + 144,
-            0xFF655168
-        );
+    protected void renderBg(GuiGraphics g, float partial, int x, int y) {
+        g.fill(leftPos, topPos, leftPos+imageWidth, topPos+imageHeight, 0xff11141c);
+        g.fill(leftPos+2, topPos+2, leftPos+imageWidth-2, topPos+imageHeight-2, 0xff303340);
     }
 
     @Override
-    protected void renderLabels(
-        GuiGraphics graphics,
-        int mouseX,
-        int mouseY
-    ) {
-
-        graphics.drawCenteredString(
-            font,
-            "Antoxa",
-            imageWidth / 2,
-            10,
-            0xFFFFD58B
-        );
-
-        graphics.drawCenteredString(
-            font,
-            "Меню команд",
-            imageWidth / 2,
-            24,
-            0xFFE2DCE8
-        );
-
-        String state =
-            menu.isSitting()
-                ? "Сидит"
-                : "Свободен";
-
-        String mode =
-            menu.isRelaxed()
-                ? "Мирный"
-                : "Защита";
-
-        graphics.drawCenteredString(
-            font,
-            state + "  |  " + mode,
-            imageWidth / 2,
-            176,
-            0xFFB5C4BA
-        );
+    protected void renderLabels(GuiGraphics g, int mx, int my) {
+        g.drawCenteredString(font, title, imageWidth/2, 9, 0xfff5efe3);
     }
 
     @Override
-    public void render(
-        GuiGraphics graphics,
-        int mouseX,
-        int mouseY,
-        float partialTick
-    ) {
-
-        renderBackground(graphics);
-
-        super.render(
-            graphics,
-            mouseX,
-            mouseY,
-            partialTick
-        );
-
-        renderTooltip(
-            graphics,
-            mouseX,
-            mouseY
-        );
+    public void render(GuiGraphics g, int mx, int my, float partial) {
+        renderBackground(g);
+        super.render(g, mx, my, partial);
+        for (var child : children()) {
+            if (child instanceof Button b && (b.isHovered() || b.isFocused() && minecraft.getLastInputType().isKeyboard())) {
+                Component text = b.active ? b.getMessage() :
+                    Component.translatable("antoxa.unavailable", b.getMessage());
+                g.renderTooltip(font, text, mx, my);
+                break;
+            }
+        }
     }
 }

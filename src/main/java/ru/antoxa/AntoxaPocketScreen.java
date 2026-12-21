@@ -118,7 +118,7 @@ public class AntoxaPocketScreen
 
         graphics.drawCenteredString(
             font,
-            "Карманы Антохи",
+            Component.translatable("antoxa.pockets"),
             imageWidth / 2,
             7,
             0xFF343434
@@ -126,7 +126,7 @@ public class AntoxaPocketScreen
 
         graphics.drawString(
             font,
-            "Шлем",
+            Component.translatable("antoxa.helmet"),
             32,
             24,
             0xFF404040,
@@ -135,7 +135,7 @@ public class AntoxaPocketScreen
 
         graphics.drawString(
             font,
-            "Торс",
+            Component.translatable("antoxa.chest"),
             32,
             42,
             0xFF404040,
@@ -144,7 +144,7 @@ public class AntoxaPocketScreen
 
         graphics.drawString(
             font,
-            "Ноги",
+            Component.translatable("antoxa.legs"),
             32,
             60,
             0xFF404040,
@@ -153,7 +153,7 @@ public class AntoxaPocketScreen
 
         graphics.drawString(
             font,
-            "Сапоги",
+            Component.translatable("antoxa.feet"),
             32,
             78,
             0xFF404040,
@@ -162,18 +162,18 @@ public class AntoxaPocketScreen
 
         graphics.drawString(
             font,
-            "Личные вещи",
-            76,
-            23,
+            Component.translatable("antoxa.weapon"),
+            100,
+            74,
             0xFF404040,
             false
         );
 
         graphics.drawString(
             font,
-            "Инвентарь",
+            Component.translatable("antoxa.inv"),
             8,
-            100,
+            96,
             0xFF404040,
             false
         );

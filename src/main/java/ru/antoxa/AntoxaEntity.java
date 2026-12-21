@@ -3,6 +3,13 @@ package ru.antoxa;
 // ANTOXA_COMMAND_UPDATE
 
 import java.util.UUID;
+import net.minecraft.world.entity.EntityDimensions;
+import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.ai.navigation.GroundPathNavigation;
+import net.minecraft.world.entity.ai.navigation.PathNavigation;
+import net.minecraft.world.level.pathfinder.PathFinder;
+import net.minecraft.world.level.pathfinder.WalkNodeEvaluator;
+import net.minecraft.world.level.PathNavigationRegion;
 
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.SimpleMenuProvider;
@@ -179,7 +186,7 @@ public class AntoxaEntity extends PathfinderMob {
                 new SimpleMenuProvider(
                     (id, inventory, user) ->
                         new AntoxaCommandMenu(id, inventory, this),
-                    Component.literal("Antoxa")
+                    Component.translatable("entity.antoxa.antoxa")
                 ),
                 data -> data.writeVarInt(getId())
             );
@@ -198,7 +205,7 @@ public class AntoxaEntity extends PathfinderMob {
                 new SimpleMenuProvider(
                     (id, inventory, user) ->
                         new AntoxaPocketMenu(id, inventory, this),
-                    Component.literal("Карманы Антохи")
+                    Component.translatable("antoxa.pockets")
                 ),
                 data -> data.writeVarInt(getId())
             );
@@ -227,12 +234,15 @@ public class AntoxaEntity extends PathfinderMob {
 
         if (isEatingFood()) {
             player.displayClientMessage(
-                Component.literal("Антоха сейчас кушает"),
+                Component.translatable("antoxa.eating"),
                 true
             );
             return;
         }
 
+        commandUntil = tickCount + 100;
+        homePose(0);
+        react(0, 0);
         switch (command) {
 
             case 0 -> {
@@ -248,8 +258,8 @@ public class AntoxaEntity extends PathfinderMob {
                 setTarget(null);
 
                 player.displayClientMessage(
-                    Component.literal(
-                        "Антоха следует за тобой"
+                    Component.translatable(
+                        "antoxa.following"
                     ),
                     true
                 );
@@ -270,8 +280,8 @@ public class AntoxaEntity extends PathfinderMob {
                 retaliationTarget = null;
 
                 player.displayClientMessage(
-                    Component.literal(
-                        "Антоха останется здесь"
+                    Component.translatable(
+                        "antoxa.staying"
                     ),
                     true
                 );
@@ -290,10 +300,10 @@ public class AntoxaEntity extends PathfinderMob {
                 getNavigation().stop();
 
                 player.displayClientMessage(
-                    Component.literal(
+                    Component.translatable(
                         isRelaxed()
-                            ? "Антоха расслабился"
-                            : "Антоха готов к бою"
+                            ? "antoxa.calm"
+                            : "antoxa.ready"
                     ),
                     true
                 );
@@ -350,9 +360,245 @@ public class AntoxaEntity extends PathfinderMob {
     private float eatingProgress = 0.0F;
     private float oldEatingProgress = 0.0F;
 
+    private static final EntityDataAccessor<Integer> HOME =
+        SynchedEntityData.defineId(AntoxaEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Boolean> ALERT =
+        SynchedEntityData.defineId(AntoxaEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Integer> IDLE =
+        SynchedEntityData.defineId(AntoxaEntity.class, EntityDataSerializers.INT);
+    private int nextIdle = 160, idleEnd;
+    private static final EntityDataAccessor<Boolean> ARMED =
+        SynchedEntityData.defineId(AntoxaEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final int ALERT_RANGE = 20;
+    private Mob danger;
+    private int commandUntil;
+    boolean homeTravel;
+
+    int homePose() { return entityData.get(HOME); }
+    void homePose(int kind) { entityData.set(HOME,kind); }
+    boolean alert() { return entityData.get(ALERT); }
+
+    ServerPlayer homeOwner() {
+        if (followedPlayerId == null || !(companion instanceof ServerPlayer owner)
+            || !followedPlayerId.equals(owner.getUUID()) || !isValidPlayer(owner)
+            || isSittingDown() || isHighFive() || isEatingFood() || isAskingForFood()
+            || isOnFire() || isInWater() || getTarget() != null || alert()
+            || tickCount < commandUntil || reaction() != 0) return null;
+        return owner;
+    }
+
+    private boolean mustFollow() {
+        ServerPlayer owner = homeOwner();
+        return AntoxaHomeGoal.homeOf(this,owner) == null || (!owner.isSleeping()
+            && distanceToSqr(owner) > Mth.square(AntoxaHomeGoal.FOLLOW_DISTANCE));
+    }
+
+    int idle() { return entityData.get(IDLE); }
+
+    private void updateIdle() {
+        boolean free = getTarget() == null && !handsBusy() && !alert() && reaction() == 0
+            && getNavigation().isDone() && onGround();
+        if (!free || tickCount >= idleEnd) entityData.set(IDLE, 0);
+        if (free && tickCount >= nextIdle) {
+            entityData.set(IDLE, random.nextInt(3) == 0 ? 1 : 2);
+            idleEnd = tickCount + 56;
+            nextIdle = tickCount + 200 + random.nextInt(320);
+        }
+    }
+
+    private void watchThreats() {
+        if ((tickCount + getId()) % 12 == 0) {
+            danger = level().getEntitiesOfClass(Mob.class, getBoundingBox().inflate(ALERT_RANGE),
+                m -> m instanceof Enemy && m.isAlive() && distanceToSqr(m) <= ALERT_RANGE * ALERT_RANGE
+                    && (!(m instanceof NeutralMob) || m.getTarget() == this || companion != null && m.getTarget() == companion)
+                    && hasLineOfSight(m)).stream().min(Comparator.comparingDouble(m -> distanceToSqr(m))).orElse(null);
+        }
+        if (danger != null && (!danger.isAlive() || danger.level() != level() || distanceToSqr(danger) > ALERT_RANGE * ALERT_RANGE))
+            danger = null;
+        entityData.set(ALERT, danger != null);
+        if (danger != null && !isEatingFood() && !isHighFive() && getTarget() == null)
+            getLookControl().setLookAt(danger, 35, 28);
+    }
+
+    private static final EntityDataAccessor<ItemStack> MEAL =
+        SynchedEntityData.defineId(AntoxaEntity.class, EntityDataSerializers.ITEM_STACK);
+    private static final EntityDataAccessor<Integer> REACTION =
+        SynchedEntityData.defineId(AntoxaEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> STRIKE =
+        SynchedEntityData.defineId(AntoxaEntity.class, EntityDataSerializers.INT);
+    private int nextAttack, strikeStart, strikeLength;
+    private LivingEntity windingUp;
+    private ItemStack drawn = ItemStack.EMPTY;
+    private int reactionTicks;
+    static final int SMILE = 1, FROWN = 2, SICK = 3;
+
+    boolean showWeapon() {
+        return (alert() || entityData.get(ARMED) || strike() > 0)
+            && !getMainHandItem().isEmpty() && !handsBusy();
+    }
+
+    boolean handsBusy() {
+        return homePose() != 0 || isEatingFood() || isAskingForFood() || isHighFive() || reaction() == SMILE || reaction() == SICK;
+    }
+
+    ItemStack meal() { return entityData.get(MEAL); }
+    int reaction() { return entityData.get(REACTION); }
+    int strike() { return entityData.get(STRIKE); }
+
+    static int taste(ItemStack stack) {
+        if (stack.is(Items.ROTTEN_FLESH)) return SICK;
+        if (stack.is(COOKED)) return SMILE;
+        if (stack.is(RAW)) return FROWN;
+        return 0;
+    }
+
+    private static final net.minecraft.tags.TagKey<net.minecraft.world.item.Item> COOKED =
+        net.minecraft.tags.ItemTags.create(new net.minecraft.resources.ResourceLocation("antoxa", "cooked_meat_or_fish"));
+    private static final net.minecraft.tags.TagKey<net.minecraft.world.item.Item> RAW =
+        net.minecraft.tags.ItemTags.create(new net.minecraft.resources.ResourceLocation("antoxa", "raw_meat_or_fish"));
+
+    private void react(int type, int ticks) {
+        entityData.set(REACTION, type);
+        reactionTicks = ticks;
+    }
+
+    final AntoxaExpression expression = new AntoxaExpression();
+
+    private void updateAction() {
+        entityData.set(ARMED, getTarget() != null && getTarget().isAlive());
+        if (reaction() != 0 && (--reactionTicks <= 0 || getTarget() != null && reaction() != FROWN || isHighFive() || isAskingForFood())) {
+            react(0, 0);
+        }
+        if (reaction() == SICK && reactionTicks >= 12 && reactionTicks <= 30 && reactionTicks % 3 == 0) {
+            Vec3 p = getMouthPosition().add(getLookAngle().scale(0.6)).add(0, -0.55, 0);
+            ((ServerLevel)level()).sendParticles(ParticleTypes.ITEM_SLIME, p.x, p.y, p.z, 9, .09, .12, .09, .08);
+            if (reactionTicks == 30) playSound(SoundEvents.PLAYER_BURP, 0.75F, 0.52F);
+        }
+        if (strike() == 0) return;
+        if (windingUp == null || getTarget() != windingUp || !windingUp.isAlive() || getMainHandItem() != drawn ||
+            isHighFive() || isEatingFood()) {
+            cancelStrike();
+            return;
+        }
+        int previous = strike();
+        int frame = 1 + 8 * (tickCount - strikeStart) / strikeLength;
+        entityData.set(STRIKE, frame);
+        if (previous < 5 && frame >= 5 && distanceToSqr(windingUp) <= 4 && hasLineOfSight(windingUp) && canAttack(windingUp)) {
+            if (doHurtTarget(windingUp)) drawn.getItem().hurtEnemy(drawn, windingUp, this);
+        }
+        if (frame >= 9) cancelStrike();
+    }
+
+    private void cancelStrike() {
+        windingUp = null;
+        drawn = ItemStack.EMPTY;
+        entityData.set(STRIKE, 0);
+    }
+
+    private static final EntityDataAccessor<Integer> DUCK =
+        SynchedEntityData.defineId(AntoxaEntity.class, EntityDataSerializers.INT);
+    private static final int BEND_TICKS = 5;
+    private int clearTicks;
+    private float oldBend;
+
+    @Override
+    protected PathNavigation createNavigation(Level level) {
+        return new GroundPathNavigation(this, level) {
+            @Override
+            protected PathFinder createPathFinder(int limit) {
+                nodeEvaluator = new WalkNodeEvaluator() {
+                    @Override
+                    public void prepare(PathNavigationRegion region, Mob mob) {
+                        super.prepare(region, mob);
+                        entityHeight = 2;
+                    }
+                };
+                nodeEvaluator.setCanPassDoors(true);
+                nodeEvaluator.setCanOpenDoors(true);
+                return new PathFinder(nodeEvaluator, limit);
+            }
+        };
+    }
+
+    @Override
+    public EntityDimensions getDimensions(Pose pose) {
+        return EntityDimensions.scalable(0.72F - .13F * bend(), 3F - 1.12F * bend());
+    }
+
+    @Override
+    protected float getStandingEyeHeight(Pose pose, EntityDimensions size) {
+        return size.height * 0.91F;
+    }
+
+    private float bend() {
+        return entityData.get(DUCK) / (float) BEND_TICKS;
+    }
+
+    public float bend(float partial) {
+        return Mth.lerp(partial, oldBend, bend());
+    }
+
+    @Override
+    public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
+        super.onSyncedDataUpdated(key);
+        if (DUCK.equals(key)) refreshDimensions();
+    }
+
+    private void updateClearance() {
+        int step = entityData.get(DUCK);
+        AABB headroom = getBoundingBox().setMinY(getY() + 1.88).setMaxY(getY() + 3).deflate(0.001);
+        boolean blocked = !level().noCollision(this, headroom);
+        // Keep shoulders tucked until the full standing box fits past a door leaf.
+        if (step > 0 && !blocked) {
+            AABB standing = new AABB(getX()-.36, getY()+.001, getZ()-.36, getX()+.36, getY()+3, getZ()+.36);
+            blocked = !level().noCollision(this, standing);
+        }
+        Vec3 ahead = getDeltaMovement().multiply(1, 0, 1);
+        var path = getNavigation().getPath();
+        if (path != null && !path.isDone()) {
+            ahead = path.getNextEntityPos(this).subtract(position()).multiply(1, 0, 1);
+        }
+        boolean doorway = false;
+        if (path != null && !path.isDone()) {
+            int first = path.getNextNodeIndex();
+            for (int i = first; i < Math.min(first+2, path.getNodeCount()); i++) {
+                var pos = path.getNodePos(i);
+                if (pos.closerToCenterThan(position(),2.1) && level().hasChunkAt(pos)
+                    && level().getBlockState(pos).getBlock() instanceof net.minecraft.world.level.block.DoorBlock) {
+                    doorway = true;
+                    break;
+                }
+            }
+        }
+        boolean low = false;
+        if (ahead.lengthSqr() > 0.0001) {
+            Vec3 offset = ahead.normalize().scale(1.35);
+            AABB probe = headroom.expandTowards(offset);
+            low = !level().noCollision(this, probe)
+                && level().noCollision(this, probe.move(0, -1.12, 0));
+        }
+        if (blocked || low || doorway) {
+            clearTicks = 10;
+            step = blocked ? BEND_TICKS : Math.min(BEND_TICKS, step + 1);
+        } else if (clearTicks > 0) {
+            clearTicks--;
+        } else if (step > 0) {
+            step--;
+        }
+        entityData.set(DUCK, step);
+    }
+
     @Override
     protected void defineSynchedData() {
         super.defineSynchedData();
+        entityData.define(DUCK, 0);
+        entityData.define(HOME, 0);
+        entityData.define(ALERT, false);
+        entityData.define(ARMED, false);
+        entityData.define(IDLE, 0);
+        entityData.define(MEAL, ItemStack.EMPTY);
+        entityData.define(REACTION, 0);
+        entityData.define(STRIKE, 0);
 
         entityData.define(SITTING, false);
         entityData.define(RELAXED, false);
@@ -424,7 +670,11 @@ public class AntoxaEntity extends PathfinderMob {
 
     @Override
     public void tick() {
+        oldBend = bend();
+        if (!level().isClientSide) updateClearance();
         super.tick();
+        if (!level().isClientSide && isAlive()) updateAction();
+        if (level().isClientSide) expression.tick(this);
 
 
         previousSitProgress = sitProgress;
@@ -433,7 +683,7 @@ public class AntoxaEntity extends PathfinderMob {
 
         sitProgress = Mth.approach(
             sitProgress,
-            isSittingDown() ? 1.0F : 0.0F,
+            (isSittingDown() && !alert()) || homePose() == AntoxaHomeGoal.SIT ? 1.0F : 0.0F,
             0.055F
         );
 
@@ -515,12 +765,14 @@ public class AntoxaEntity extends PathfinderMob {
 
         setPersistenceRequired();
         setCanPickUpLoot(false);
+        setDropChance(EquipmentSlot.MAINHAND, 2F);
         setMaxUpStep(1.0F);
     }
 
     public static AttributeSupplier.Builder attributes() {
         return Mob.createMobAttributes()
             .add(Attributes.MAX_HEALTH, 200.0D)
+            .add(Attributes.ATTACK_SPEED, 4D)
             .add(Attributes.ATTACK_DAMAGE, 2.0D)
             .add(Attributes.MOVEMENT_SPEED, 0.28D)
             .add(Attributes.FOLLOW_RANGE, 32.0D)
@@ -530,6 +782,14 @@ public class AntoxaEntity extends PathfinderMob {
     @Override
     protected void registerGoals() {
         goalSelector.addGoal(0, new FloatGoal(this));
+        goalSelector.addGoal(0, new net.minecraft.world.entity.ai.goal.OpenDoorGoal(this, true) {
+            @Override public boolean canUse() {
+                return !homeTravel && super.canUse() && !isOpen();
+            }
+            @Override public boolean canContinueToUse() {
+                return super.canContinueToUse() || getBoundingBox().intersects(new AABB(doorPos).inflate(.05,1,.05));
+            }
+        });
 
         goalSelector.addGoal(
             0,
@@ -539,6 +799,21 @@ public class AntoxaEntity extends PathfinderMob {
         goalSelector.addGoal(
             1,
             new MeleeAttackGoal(this, 1.18D, true) {
+                @Override
+                protected void checkAndPerformAttack(LivingEntity enemy, double distance) {
+                    if (getMainHandItem().isEmpty()) {
+                        super.checkAndPerformAttack(enemy, distance);
+                    } else if (distance <= 4 && tickCount >= nextAttack && strike() == 0 && hasLineOfSight(enemy)) {
+                        windingUp = enemy;
+                        drawn = getMainHandItem();
+                        int interval = Mth.ceil(20D / Math.max(.1D, getAttributeValue(Attributes.ATTACK_SPEED)));
+                        nextAttack = tickCount + interval;
+                        strikeStart = tickCount;
+                        strikeLength = Mth.clamp(interval, 2, 8);
+                        entityData.set(STRIKE, 1);
+                    }
+                }
+
                 @Override
                 protected double getAttackReachSqr(
                     LivingEntity enemy
@@ -552,17 +827,18 @@ public class AntoxaEntity extends PathfinderMob {
         goalSelector.addGoal(2, new FoodRequestGoal());
 
         goalSelector.addGoal(3, new FollowPlayerGoal());
+        goalSelector.addGoal(4, new AntoxaHomeGoal(this));
 
 
         goalSelector.addGoal(
-            4,
+            5,
             new LookAtPlayerGoal(
                 this, Player.class, 12.0F
             )
         );
 
         goalSelector.addGoal(
-            5,
+            6,
             new RandomLookAroundGoal(this)
         );
     }
@@ -599,11 +875,10 @@ public class AntoxaEntity extends PathfinderMob {
     protected void customServerAiStep() {
 
         super.customServerAiStep();
+        watchThreats();
+        updateIdle();
 
-        if (isEatingFood()
-            || isSittingDown()
-            || isHighFive()) {
-
+        if (isEatingFood() || (isHighFive() && danger == null)) {
             getNavigation().stop();
             setTarget(null);
             return;
@@ -678,6 +953,7 @@ public class AntoxaEntity extends PathfinderMob {
             ))
             .orElse(null);
 
+        if (threat != null && isHighFive()) cancelHighFive();
         setTarget(threat);
     }
 
@@ -690,6 +966,8 @@ public class AntoxaEntity extends PathfinderMob {
             source, amount
         );
 
+        if (damaged && !level().isClientSide && source.getEntity() instanceof Player) react(FROWN, 55);
+
         if (damaged
             && !level().isClientSide
             && isAlive()
@@ -701,9 +979,7 @@ public class AntoxaEntity extends PathfinderMob {
                 cancelHighFive();
             }
 
-            if (!isSittingDown()
-                && !isEatingFood()
-                && isRelaxed()) {
+            if (!isEatingFood() && isRelaxed()) {
 
                 retaliationTarget = attacker;
                 retaliationTime = 400;
@@ -727,7 +1003,7 @@ public class AntoxaEntity extends PathfinderMob {
 
         @Override
         public boolean canUse() {
-            return isSittingDown() || isHighFive();
+            return getTarget() == null && (isSittingDown() || isHighFive());
         }
 
         @Override
@@ -828,65 +1104,16 @@ public class AntoxaEntity extends PathfinderMob {
             && distanceToSqr(player) <= 64.0D;
     }
 
-    private Vec3 getHandsPosition() {
-
-        float yaw = getYHeadRot() * Mth.DEG_TO_RAD;
-
-        return position().add(
-            -Mth.sin(yaw) * 0.79D,
-            1.95D,
-            Mth.cos(yaw) * 0.79D
-        );
-    }
-
     private Vec3 getMouthPosition() {
 
         float yaw = getYHeadRot() * Mth.DEG_TO_RAD;
 
         return position().add(
             -Mth.sin(yaw) * 0.40D,
-            2.12D,
+            2.12D * getBbHeight() / 2.5D,
             Mth.cos(yaw) * 0.40D
         );
     }
-
-    private boolean clickedHands(
-        Player player,
-        Vec3 relativeHit
-    ) {
-
-        Vec3 center = getHandsPosition();
-
-        AABB handsBox = AABB.ofSize(
-            center,
-            0.85D,
-            0.65D,
-            0.85D
-        );
-
-        Vec3 eye = player.getEyePosition();
-
-        Vec3 hit = position().add(relativeHit);
-
-        Vec3 direction = hit.subtract(eye);
-
-        if (direction.lengthSqr() < 0.0001D) {
-            return false;
-        }
-
-        Vec3 end = eye.add(
-            direction.normalize().scale(
-                Math.min(
-                    4.5D,
-                    direction.length() + 0.35D
-                )
-            )
-        );
-
-        return handsBox.contains(eye)
-            || handsBox.clip(eye, end).isPresent();
-    }
-
 
     private Vec3 getHighFivePosition() {
 
@@ -895,7 +1122,7 @@ public class AntoxaEntity extends PathfinderMob {
         return position().add(
             -Mth.sin(yaw) * 0.43D
                 - Mth.cos(yaw) * 0.24D,
-            2.28D,
+            2.28D * getBbHeight() / 2.5D,
             Mth.cos(yaw) * 0.43D
                 - Mth.sin(yaw) * 0.24D
         );
@@ -1005,6 +1232,25 @@ public class AntoxaEntity extends PathfinderMob {
             return InteractionResult.PASS;
         }
 
+        // Food takes priority over every hit region, including the high-five palm.
+        ItemStack offered = player.getItemInHand(hand);
+        if (!isFood(offered, player) && hand == InteractionHand.MAIN_HAND) {
+            offered = player.getOffhandItem();
+        }
+        if (isFood(offered, player)) {
+            if (!level().isClientSide && !isEatingFood()) {
+                if (!needsFood()) {
+                    player.displayClientMessage(Component.translatable("antoxa.full"), true);
+                    return InteractionResult.CONSUME;
+                }
+                cancelHighFive();
+                cancelStrike();
+                homePose(AntoxaHomeGoal.NONE);
+                startEating(player, offered);
+            }
+            return InteractionResult.sidedSuccess(level().isClientSide);
+        }
+
         if (isHighFive()
             && clickedHighFive(player, location)) {
 
@@ -1021,42 +1267,6 @@ public class AntoxaEntity extends PathfinderMob {
             return InteractionResult.sidedSuccess(
                 level().isClientSide
             );
-        }
-
-        if (isAskingForFood()
-            && !isEatingFood()
-            && needsFood()
-            && distanceToSqr(player) <= 12.25D
-            && clickedHands(player, location)) {
-
-            InteractionHand foodHand = hand;
-
-            if (!isFood(
-                player.getItemInHand(foodHand),
-                player
-            )) {
-
-                foodHand =
-                    InteractionHand.OFF_HAND;
-            }
-
-            ItemStack food =
-                player.getItemInHand(foodHand);
-
-            if (isFood(food, player)) {
-
-                if (!level().isClientSide
-                    && foodPlayer == player
-                    && canRequestFoodFrom(player)
-                    && requestProgress >= 0.70F) {
-
-                    startEating(player, food);
-                }
-
-                return InteractionResult.sidedSuccess(
-                    level().isClientSide
-                );
-            }
         }
 
         if (hand == InteractionHand.MAIN_HAND) {
@@ -1139,16 +1349,8 @@ public class AntoxaEntity extends PathfinderMob {
             }
         }
 
-        setItemSlot(
-            EquipmentSlot.MAINHAND,
-            food
-        );
-
-        setDropChance(
-            EquipmentSlot.MAINHAND,
-            0.0F
-        );
-
+        entityData.set(MEAL, food);
+        react(taste(food) == SICK ? FROWN : 0, EATING_DURATION);
         eatingTicks = EATING_DURATION;
 
         setAskingForFood(false);
@@ -1180,7 +1382,7 @@ public class AntoxaEntity extends PathfinderMob {
             );
         }
 
-        if (getMainHandItem().isEmpty()) {
+        if (meal().isEmpty()) {
             eatingTicks = 0;
             setEatingFood(false);
             return;
@@ -1208,7 +1410,7 @@ public class AntoxaEntity extends PathfinderMob {
                 server.sendParticles(
                     new ItemParticleOption(
                         ParticleTypes.ITEM,
-                        getMainHandItem()
+                        meal()
                     ),
                     mouth.x,
                     mouth.y,
@@ -1235,10 +1437,9 @@ public class AntoxaEntity extends PathfinderMob {
 
         setHealth(getMaxHealth());
 
-        setItemSlot(
-            EquipmentSlot.MAINHAND,
-            ItemStack.EMPTY
-        );
+        int response = taste(meal());
+        react(response, response == SICK ? 54 : 46);
+        entityData.set(MEAL, ItemStack.EMPTY);
 
         setEatingFood(false);
         setAskingForFood(false);
@@ -1277,6 +1478,7 @@ public class AntoxaEntity extends PathfinderMob {
     ) {
         super.addAdditionalSaveData(tag);
 
+        tag.putInt("AntoxaDuck", entityData.get(DUCK));
         tag.putBoolean(
             "AntoxaSitting",
             isSittingDown()
@@ -1314,6 +1516,7 @@ public class AntoxaEntity extends PathfinderMob {
         }
 
         tag.put("AntoxaPockets", items);
+        if (!meal().isEmpty()) tag.put("AntoxaMeal", meal().save(new CompoundTag()));
 
         tag.putInt(
             "AntoxaEatingTicks",
@@ -1326,6 +1529,7 @@ public class AntoxaEntity extends PathfinderMob {
         CompoundTag tag
     ) {
         super.readAdditionalSaveData(tag);
+        entityData.set(DUCK, Mth.clamp(tag.getInt("AntoxaDuck"), 0, BEND_TICKS));
 
         entityData.set(
             SITTING,
@@ -1369,11 +1573,20 @@ public class AntoxaEntity extends PathfinderMob {
             EATING_DURATION
         );
 
+        if (eatingTicks > 0) {
+            if (tag.contains("AntoxaMeal")) {
+                entityData.set(MEAL, ItemStack.of(tag.getCompound("AntoxaMeal")));
+            } else if (isFood(getMainHandItem(), this)) {
+                entityData.set(MEAL, getMainHandItem());
+                setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+            }
+        }
+        setDropChance(EquipmentSlot.MAINHAND, 2F);
         setAskingForFood(false);
 
         setEatingFood(
             eatingTicks > 0
-            && !getMainHandItem().isEmpty()
+            && !meal().isEmpty()
         );
     }
 
@@ -1490,7 +1703,7 @@ public class AntoxaEntity extends PathfinderMob {
 
         @Override
         public boolean canUse() {
-            return isValidPlayer(companion)
+            return isValidPlayer(companion) && mustFollow()
                 && !isSittingDown()
                 && !isHighFive()
                 && getTarget() == null
@@ -1499,7 +1712,7 @@ public class AntoxaEntity extends PathfinderMob {
 
         @Override
         public boolean canContinueToUse() {
-            return isValidPlayer(companion)
+            return isValidPlayer(companion) && mustFollow()
                 && !isSittingDown()
                 && !isHighFive()
                 && getTarget() == null
